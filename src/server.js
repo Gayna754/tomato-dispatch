@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { openStore, distance } from './store.js';
 import { enqueue, dispatchTick, acceptOffer, OFFLINE_MS } from './dispatch.js';
-import { token, verify, hash, verifyPayment } from './auth.js';
+import { token, verify, hash, verifyPayment, hmac } from './auth.js';
 import { openapi } from './docs.js';
 import { answer } from './support.js';
 import { rateLimiter } from './limits.js';
@@ -69,6 +69,30 @@ function support(data,a) {
 const server=http.createServer(async(req,res)=>{
   try {
     const path=new URL(req.url,'http://localhost').pathname, method=req.method;
+    if(method==='GET' && (path==='/' || path==='/demo')) {
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
+      return res.end(readFileSync(new URL('./demo.html',import.meta.url)));
+    }
+    if(method==='POST' && path==='/demo/start' && evalEnabled) {
+      if(!limit('demo:'+req.socket.remoteAddress,{rate:1,burst:10})) fail(429,'Demo limit reached','RATE_LIMITED');
+      // Exercise the normal authenticated API using short-lived evaluation actors.
+      const base='http://127.0.0.1:'+server.address().port;
+      async function local(p,data,authToken,headers={}) {
+        const r=await fetch(base+p,{method:'POST',headers:{'Content-Type':'application/json',
+          ...(authToken?{Authorization:'Bearer '+authToken}:{}),...headers},body:JSON.stringify(data)});
+        if(!r.ok) throw new Error('Demo setup failed');
+        return r.json();
+      }
+      const near={lat:12.8+Math.random()*.3,lng:77.5+Math.random()*.3};
+      const a=await local('/api/eval/actors',{riders:1,restaurants:1,customers:1,near,rider_capacity:2});
+      const rider=a.riders[0],shop=a.restaurants[0],customer=a.customers[0];
+      const o=await local('/api/orders',{restaurant_id:shop.id,total:1200,location:{lat:near.lat+.01,lng:near.lng+.01}},customer.token,{'Idempotency-Key':randomUUID()});
+      const payment={id:randomUUID(),type:'payment.succeeded',data:{order_id:o.id,amount:1200}};
+      const ts=Math.floor(Date.now()/1000), raw=JSON.stringify(payment);
+      await local('/api/payments/webhook',payment,null,{'X-Signature':'t='+ts+',v1='+hmac(paymentSecret,ts+'.'+raw)});
+      for(const status of ['ACCEPTED','READY']) await local('/api/orders/'+o.id+'/status',{status},shop.token);
+      return json(res,201,{order_id:o.id,customer_token:customer.token,rider_id:rider.id,rider_token:rider.token,near});
+    }
     if(path.startsWith('/api/') && !path.startsWith('/api/eval/')) {
       // Hash the bearer value so credentials are never retained in the bucket map.
       const key=req.headers.authorization ? hash(req.headers.authorization) : req.socket.remoteAddress;

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tomato Dispatch Demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fff8f3;color:#2b2220;font:16px system-ui,sans-serif}
+main{max-width:880px;margin:auto;padding:36px 20px}header{border-bottom:1px solid #ead9cf;padding-bottom:22px}
+small{color:#a33b25;font-weight:700;letter-spacing:.12em}h1{font-size:clamp(32px,6vw,56px);margin:8px 0}p{line-height:1.5}
+button{background:#b7341b;color:white;border:0;border-radius:10px;padding:13px 20px;font:600 16px system-ui;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}.card{background:white;border:1px solid #ead9cf;border-radius:16px;padding:20px;margin-top:18px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.metric{font-size:24px;font-weight:700}.muted{color:#6c605a}
+ol{padding-left:24px}li{padding:5px 0}svg{width:100%;background:#fff1e7;border-radius:12px}
+a{color:#a52b17}@media(max-width:550px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<header><small>TOMATO / DISPATCH LAB</small><h1>Live delivery demo</h1>
+<p class="muted">Run a real sample order through payment, rider assignment and live tracking. No account needed.</p>
+<button id="run">Run sample delivery</button> <a href="/docs">API documentation</a></header>
+<section class="card"><div class="grid"><div><div class="muted">Order status</div><div class="metric" id="status">Ready to start</div></div>
+<div><div class="muted">Estimated arrival</div><div class="metric" id="eta">—</div></div></div></section>
+<section class="card"><h2>Rider movement</h2><svg viewBox="0 0 500 180" role="img" aria-label="Illustrative delivery route">
+<path d="M40 135 H150 V95 H300 V45 H460" stroke="#e3c7b5" stroke-width="18" fill="none" stroke-linecap="round"/>
+<circle cx="150" cy="95" r="9" fill="#4d8b53"/><circle cx="460" cy="45" r="9" fill="#2563a6"/>
+<circle id="rider" cx="40" cy="135" r="11" fill="#b7341b" stroke="white" stroke-width="3"/>
+<text x="105" y="75" font-size="13">Restaurant</text><text x="400" y="28" font-size="13">Customer</text></svg>
+<p class="muted">Route illustration follows the sample rider’s progress. Tracking events come from the backend.</p></section>
+<section class="card"><h2>Event log</h2><ol id="log" aria-live="polite"><li>Press Run sample delivery to begin.</li></ol></section>
+<section class="card"><h2>Support answer</h2><p id="support" class="muted">The grounded support response will appear here.</p></section>
+<p class="muted">Evaluation demo · Sample data only</p>
+</main><script>
+const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function log(t){const li=document.createElement('li');li.textContent=t;$('log').append(li);}
+async function api(path,{token,body,method=body?'POST':'GET'}={}){
+ const r=await fetch(path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const v=await r.json();if(!r.ok)throw Error(v.error?.message||'Request failed');return v;
+}
+function show(v){$('status').textContent=v.status;$('eta').textContent=v.eta_seconds==null?'—':Math.ceil(v.eta_seconds/60)+' min';}
+$('run').onclick=async()=>{
+ $('run').disabled=true;$('log').replaceChildren();$('support').textContent='Waiting for response…';
+ $('rider').setAttribute('cx',40);$('rider').setAttribute('cy',135);
+ let controller;
+ try{
+  log('Creating sample order…');const d=await api('/demo/start',{method:'POST'});
+  const customer=d.customer_token,rider=d.rider_token,id=d.order_id;
+  log('Payment verified. Restaurant marked order READY.');
+  let offer;for(let i=0;i<40&&!offer;i++){offer=(await api('/api/riders/'+d.rider_id+'/offers',{token:rider})).offers[0];if(!offer)await sleep(500);}
+  if(!offer)throw Error('No rider offer received');
+  await api('/api/riders/'+d.rider_id+'/offers/'+offer.offer_id+'/accept',{token:rider,method:'POST'});log('Nearest rider accepted the offer.');
+  controller=new AbortController();
+  const stream=await fetch('/api/orders/'+id+'/track',{headers:{Authorization:'Bearer '+customer},signal:controller.signal});
+  if(!stream.ok)throw Error('Tracking unavailable');
+  const reader=stream.body.getReader(),decoder=new TextDecoder();
+  const reading=(async()=>{let buf='';while(true){const {value,done}=await reader.read();if(done)break;
+   buf+=decoder.decode(value,{stream:true});let end;while((end=buf.indexOf('\n\n'))>=0){const msg=buf.slice(0,end);buf=buf.slice(end+2);const line=msg.split('\n').find(x=>x.startsWith('data: '));if(line)show(JSON.parse(line.slice(6)));}}})().catch(()=>{});
+  for(let i=1;i<=6;i++){
+   if(i===2){await api('/api/orders/'+id+'/status',{token:rider,body:{status:'PICKED_UP'}});log('Food picked up.');}
+   const lat=d.near.lat+i*(.01/6),lng=d.near.lng+i*(.01/6);
+   await api('/api/riders/'+d.rider_id+'/location',{token:rider,body:{lat,lng}});
+   $('rider').setAttribute('cx',40+i*70);$('rider').setAttribute('cy',135-i*15);
+   log('Live location update '+i);await sleep(650);
+  }
+  const answer=await api('/api/support/ask',{token:customer,body:{order_id:id,question:'Where is my order?'}});
+  $('support').textContent=answer.answer;log('Support answered using order data.');
+  const delivered=await api('/api/orders/'+id+'/status',{token:rider,body:{status:'DELIVERED'}});show(delivered);
+  log('Delivery completed.');controller.abort();await reading;
+ }catch(e){log('Error: '+e.message);}finally{controller?.abort();$('run').disabled=false;}
+};
+</script></body></html>
