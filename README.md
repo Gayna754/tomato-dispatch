@@ -54,6 +54,8 @@ The default support classifier is a locally trained naive Bayes intent model. It
 
 Set ROUTING_URL to an OSRM-compatible server base URL to enable road-duration lookups. Results are cached for 30 seconds. The first request and unavailable providers use the distance-factor estimate. Configure a routing service appropriate for your region and traffic volume.
 
+Road data attribution for the OSRM demo is [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), routed by [OSRM](https://project-osrm.org/). The public demo is for reasonable non-commercial testing. The adapter limits outbound calls to one per second, with one in flight. For production, use an authorized dedicated routing service. Routing sends coordinates to the configured provider.
+
 For durable hosting, use a persistent disk and set DATABASE_PATH to a file on that disk. The free Render blueprint remains ephemeral. A paid disk or an external database requires separate provisioning and billing.
 
 ## Operational limits
