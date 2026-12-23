@@ -6,6 +6,7 @@ import { enqueue, dispatchTick, acceptOffer, OFFLINE_MS } from './dispatch.js';
 import { token, verify, hash, verifyPayment } from './auth.js';
 import { openapi } from './docs.js';
 import { answer } from './support.js';
+import { rateLimiter } from './limits.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const secret=process.env.JWT_SECRET;
@@ -15,6 +16,7 @@ if (!paymentSecret) throw new Error('Set PAYMENT_WEBHOOK_SECRET');
 const s=openStore(process.env.DATABASE_PATH || './data/tomato.sqlite');
 const evalEnabled=process.env.ENABLE_EVAL==='true';
 const streams=new Map();
+const limit=rateLimiter();
 const fail=(status,message,code='INVALID_REQUEST')=>{throw Object.assign(new Error(message),{status,code});};
 const str=(x,n=200)=>typeof x==='string' && x.length>0 && x.length<=n;
 const int=(x,min,max)=>Number.isInteger(x)&&x>=min&&x<=max;
@@ -66,6 +68,14 @@ function support(data,a) {
 const server=http.createServer(async(req,res)=>{
   try {
     const path=new URL(req.url,'http://localhost').pathname, method=req.method;
+    if(path.startsWith('/api/') && !path.startsWith('/api/eval/')) {
+      // Hash the bearer value so credentials are never retained in the bucket map.
+      const key=req.headers.authorization ? hash(req.headers.authorization) : req.socket.remoteAddress;
+      const policy=path==='/api/payments/webhook' ? {rate:500,burst:1000} : {rate:30,burst:100};
+      if(!limit(key,policy)) {
+        res.setHeader('Retry-After','1'); fail(429,'Rate limit exceeded','RATE_LIMITED');
+      }
+    }
     if(method==='GET' && path==='/docs') {
       res.writeHead(200,{'Content-Type':'text/html'}); return res.end('<!doctype html><title>Tomato API</title><h1>Tomato API</h1><p><a href="/openapi.json">OpenAPI JSON</a></p><pre id="spec"></pre><script>fetch("/openapi.json").then(r=>r.json()).then(x=>document.querySelector("pre").textContent=JSON.stringify(x,null,2))</script>');
     }

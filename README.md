@@ -32,7 +32,9 @@ Cancellation is allowed before pickup. Assigned orders require an admin to cance
 
 ## Dispatch safety
 
-The worker polls the durable jobs table every 250 ms. An R-tree bounding box narrows candidates around the restaurant, then exact great-circle distance selects the nearest eligible rider within 5 km. A rider with no ping for 60 seconds is excluded. Each ping updates one actor and one spatial entry. SQLite WAL allows concurrent reads while BEGIN IMMEDIATE serializes reservation and acceptance writes. Pending offers reserve capacity, and a partial unique index permits only one pending offer per order. Acceptance checks expiry, availability and capacity again under the same write lock. Expired offers are rejected and the next eligible rider is tried. If all candidates are exhausted the job retries.
+The worker polls the durable jobs table every 250 ms. An R-tree bounding box narrows candidates around the restaurant, then exact great-circle distance selects the nearest eligible rider within 5 km. When more than 100 jobs are due, the worker increases its work budget and widens the search to 7 km. A rider with no ping for 60 seconds is excluded. Each ping updates one actor and one spatial entry. SQLite WAL allows concurrent reads while BEGIN IMMEDIATE serializes reservation and acceptance writes. Pending offers reserve capacity, and a partial unique index permits only one pending offer per order. Acceptance checks expiry, availability and capacity again under the same write lock. Expired offers are rejected and the next eligible rider is tried. If all candidates are exhausted the job retries.
+
+Two-order batching is permitted when capacity allows, pickup points are within 500 m, and the estimated additional route distance is at most 1 km. The route is checked again when accepting. The API uses per-credential token buckets, with separate webhook limits. These limits are process-local.
 
 SSE subscriptions are authorized per order and process-local. This deployment deliberately uses one process for tracking and the worker. Payment event IDs and order creation keys are persisted for replay protection.
 
@@ -42,4 +44,4 @@ Run `npm test` for transactional, signature, timeout, capacity and end-to-end AP
 
 ## Operational limits
 
-This is a single-city reference deployment. Production needs managed identity and token rotation, TLS, rate limiting on public endpoints, monitoring, backups, a routing provider for road-aware ETAs, and an appropriate multi-host database and event bus. External AI calls are optional and may incur provider charges. No model is allowed to change orders.
+This is a single-city reference deployment. Production needs managed identity and token rotation, TLS, distributed rate limiting, monitoring, backups, a routing provider for road-aware ETAs, and an appropriate multi-host database and event bus. External AI calls are optional and may incur provider charges. No model is allowed to change orders.
