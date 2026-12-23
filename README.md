@@ -13,6 +13,8 @@ Docker example
     docker build -t tomato-dispatch .
     docker run --rm -p 3000:3000 --env-file .env -v tomato-data:/data -e DATABASE_PATH=/data/tomato.sqlite tomato-dispatch
 
+For the evaluation configuration, `compose.yaml` enables the test hook and sets the requested webhook secret. Set JWT_SECRET in your shell, then run `docker compose up --build`. This configuration is for evaluation only.
+
 Mount persistent storage. Run one instance on a persistent disk. SQLite is unsuitable for multiple hosts sharing a network filesystem. For horizontal scale, migrate transactions and the queue to PostgreSQL and location lookup to PostGIS or Redis GEO, with a shared event bus for SSE.
 
 ## Contract
@@ -36,7 +38,7 @@ SSE subscriptions are authorized per order and process-local. This deployment de
 
 ## Verify
 
-Run `npm test` for transactional, signature, timeout, capacity and end-to-end API tests. Run `npm run simulate` against a running eval-enabled server for 200 orders and 100 moving riders. Set BASE_URL and PAYMENT_WEBHOOK_SECRET to match the server if needed. The simulator completes deliveries to free capacity. Tests use temporary in-memory databases.
+Run `npm test` for transactional, signature, timeout, capacity and end-to-end API tests. Run `npm run simulate` against a running eval-enabled server for 200 orders and 100 moving riders. Set ORDER_COUNT=300 for the larger scenario. Set BASE_URL and PAYMENT_WEBHOOK_SECRET to match the server if needed. The simulator completes deliveries to free capacity. Tests use temporary in-memory databases.
 
 ## Operational limits
 

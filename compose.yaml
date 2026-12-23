@@ -1,0 +1,15 @@
+services:
+  tomato:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      DATABASE_PATH: /data/tomato.sqlite
+      JWT_SECRET: ${JWT_SECRET:?Set a random JWT_SECRET of at least 32 characters}
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      ENABLE_EVAL: "true"
+    volumes:
+      - tomato-data:/data
+volumes:
+  tomato-data:

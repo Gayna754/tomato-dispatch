@@ -7,7 +7,9 @@ async function request(path,{token,body,headers={},method=body?'POST':'GET'}={})
     ...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:typeof body==='string'?body:JSON.stringify(body)}:{})});
   const data=await res.json(); if(!res.ok) throw new Error(path+' '+res.status+' '+JSON.stringify(data)); return data;
 }
-const actors=await request('/api/eval/actors',{body:{riders:100,restaurants:10,customers:200,near:{lat:12.9,lng:77.6},rider_capacity:2}});
+const orderCount=Number(process.env.ORDER_COUNT||200);
+if(!Number.isInteger(orderCount)||orderCount<1||orderCount>1000) throw new Error('ORDER_COUNT must be 1–1000');
+const actors=await request('/api/eval/actors',{body:{riders:100,restaurants:10,customers:orderCount,near:{lat:12.9,lng:77.6},rider_capacity:2}});
 async function pool(items,fn,limit=20) {
   let next=0; const results=new Array(items.length);
   await Promise.all(Array.from({length:limit},async()=>{while(next<items.length){const i=next++;results[i]=await fn(items[i],i);}}));
