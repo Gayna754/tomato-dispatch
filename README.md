@@ -1,0 +1,43 @@
+# Tomato Dispatch
+
+An asynchronous order-dispatch and live-tracking backend. Node.js 24, SQLite WAL and an R-tree provide a dependency-free single-city deployment.
+
+## Run
+
+Copy `.env.example` to `.env`, replace JWT_SECRET with a random secret of at least 32 characters, and run `npm start`. The server loads .env automatically. Visit /docs or /openapi.json. No package installation is needed.
+
+For the evaluation deployment set ENABLE_EVAL=true and PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test. Eval actor creation is intentionally unauthenticated when enabled. Disable it and use a unique webhook secret for any real deployment. Never commit .env.
+
+Docker example
+
+    docker build -t tomato-dispatch .
+    docker run --rm -p 3000:3000 --env-file .env -v tomato-data:/data -e DATABASE_PATH=/data/tomato.sqlite tomato-dispatch
+
+Mount persistent storage. Run one instance on a persistent disk. SQLite is unsuitable for multiple hosts sharing a network filesystem. For horizontal scale, migrate transactions and the queue to PostgreSQL and location lookup to PostGIS or Redis GEO, with a shared event bus for SSE.
+
+## Contract
+
+All authenticated calls use `Authorization: Bearer <JWT>`. Errors use `{"error":{"code":"...","message":"..."}}`. Money is integer cents. Coordinates are decimal degrees. Create test identities with POST /api/eval/actors when enabled.
+
+1. POST /api/orders as customer with Idempotency-Key and `{"restaurant_id":"...","total":1200,"location":{"lat":12.91,"lng":77.61}}`.
+2. POST /api/payments/webhook with `{"id":"evt-1","type":"payment.succeeded","data":{"order_id":"...","amount":1200}}`. Sign the exact raw JSON using HMAC-SHA256 over `<unix-seconds>.<raw-body>`; send `X-Signature: t=<seconds>,v1=<hex>`. Events older than five minutes or with mismatched amounts are rejected. Repeating the same event is safe.
+3. Restaurant POST /api/orders/:id/status with `{"status":"ACCEPTED"}`, then READY. READY queues a durable job. The HTTP handler never dispatches.
+4. Riders POST /api/riders/:id/location with `{"lat":12.9,"lng":77.6}` every five seconds. GET /api/riders/:id/offers and POST /api/riders/:id/offers/:offerId/accept. Offers expire after 30 seconds. The assigned rider can mark PICKED_UP and DELIVERED.
+5. Customers GET /api/orders/:id or subscribe with an authenticated streaming fetch to GET /api/orders/:id/track. SSE emits `tracking` events and heartbeats. ETA is straight-line distance divided by 5 m/s and updates on each ping. It is an estimate without road routing.
+6. POST /api/support/ask with `{"order_id":"...","question":"Why is my order late?"}`. The authorized get_order tool supplies facts and deterministic templates prevent invented status. Optionally configure OPENAI_API_KEY and OPENAI_MODEL for model-driven tool selection; without them the grounded rules remain available. Delay reason codes are returned for operations.
+
+Cancellation is allowed before pickup. Assigned orders require an admin to cancel. Idempotency keys are scoped to customers and payload mismatches return 409. Admin JWTs can be issued by the trusted deployment identity service using the same HS256 claims as src/auth.js; eval creates customer, restaurant and rider identities only.
+
+## Dispatch safety
+
+The worker polls the durable jobs table every 250 ms. An R-tree bounding box narrows candidates around the restaurant, then exact great-circle distance selects the nearest eligible rider within 5 km. A rider with no ping for 60 seconds is excluded. Each ping updates one actor and one spatial entry. SQLite WAL allows concurrent reads while BEGIN IMMEDIATE serializes reservation and acceptance writes. Pending offers reserve capacity, and a partial unique index permits only one pending offer per order. Acceptance checks expiry, availability and capacity again under the same write lock. Expired offers are rejected and the next eligible rider is tried. If all candidates are exhausted the job retries.
+
+SSE subscriptions are authorized per order and process-local. This deployment deliberately uses one process for tracking and the worker. Payment event IDs and order creation keys are persisted for replay protection.
+
+## Verify
+
+Run `npm test` for transactional, signature, timeout, capacity and end-to-end API tests. Run `npm run simulate` against a running eval-enabled server for 200 orders and 100 moving riders. Set BASE_URL and PAYMENT_WEBHOOK_SECRET to match the server if needed. The simulator completes deliveries to free capacity. Tests use temporary in-memory databases.
+
+## Operational limits
+
+This is a single-city reference deployment. Production needs managed identity and token rotation, TLS, rate limiting on public endpoints, monitoring, backups, a routing provider for road-aware ETAs, and an appropriate multi-host database and event bus. External AI calls are optional and may incur provider charges. No model is allowed to change orders.
