@@ -39,17 +39,35 @@ test('end-to-end payment, state machine, dispatch, tracking and support',async t
   }
   const actors=(await call('/api/eval/actors',{method:'POST',body:{riders:2,restaurants:1,customers:1,near:{lat:12.9,lng:77.6},rider_capacity:1}})).data;
   const c=actors.customers[0], shop=actors.restaurants[0];
+  const others=(await call('/api/eval/actors',{method:'POST',body:{riders:1,restaurants:1,customers:1,near:{lat:13.9,lng:78.6},rider_capacity:1}})).data;
   let rider;
   const payload={restaurant_id:shop.id,total:1234,location:{lat:12.91,lng:77.61}};
   const create=()=>call('/api/orders',{method:'POST',token:c.token,body:payload,headers:{'Idempotency-Key':'key-1'}});
   const o=(await create()).data; assert.equal(o.status,'PLACED'); assert.equal((await create()).data.id,o.id);
+  assert.equal((await call('/api/orders',{method:'POST',token:c.token,body:{...payload,total:1235},headers:{'Idempotency-Key':'key-1'}})).status,409);
+  for (const path of ['/api/orders/'+o.id,'/api/orders/'+o.id+'/track']) {
+    assert.equal((await fetch(base+path)).status,401);
+    for (const actor of [others.customers[0],others.restaurants[0],others.riders[0]]) {
+      const denied=await fetch(base+path,{headers:{Authorization:'Bearer '+actor.token}});
+      assert.equal(denied.status,403);
+    }
+  }
+  assert.equal((await call('/api/support/ask',{method:'POST',token:others.customers[0].token,body:{order_id:o.id,question:'Where is my order?'}})).status,403);
+  assert.equal((await call('/api/riders/'+actors.riders[0].id+'/location',{method:'POST',token:others.riders[0].token,body:{lat:12.9,lng:77.6}})).status,403);
+  assert.equal((await call('/api/orders',{method:'POST',token:shop.token,body:payload,headers:{'Idempotency-Key':'wrong-role'}})).status,403);
   const status=(state,token=shop.token)=>call('/api/orders/'+o.id+'/status',{method:'POST',token,body:{status:state}});
   assert.equal((await status('ACCEPTED')).status,409);
   const payment={id:'evt-1',type:'payment.succeeded',data:{order_id:o.id,amount:1234}};
   const raw=JSON.stringify(payment), ts=Math.floor(Date.now()/1000);
   const sig='t='+ts+',v1='+hmac('whsec_aiopen_r2_test',ts+'.'+raw);
   const pay=signature=>call('/api/payments/webhook',{method:'POST',body:payment,headers:{'X-Signature':signature}});
+  const signed=(event,time=ts)=>'t='+time+',v1='+hmac('whsec_aiopen_r2_test',time+'.'+JSON.stringify(event));
+  assert.equal((await pay(signed(payment,ts-301))).status,401);
+  const wrongAmount={...payment,id:'wrong-amount',data:{...payment.data,amount:1235}};
+  assert.equal((await call('/api/payments/webhook',{method:'POST',body:wrongAmount,headers:{'X-Signature':signed(wrongAmount)}})).status,409);
   assert.equal((await pay('bad')).status,401); assert.equal((await pay(sig)).status,200); assert.equal((await pay(sig)).status,200);
+  const reused={...payment,data:{...payment.data,amount:1235}};
+  assert.equal((await call('/api/payments/webhook',{method:'POST',body:reused,headers:{'X-Signature':signed(reused)}})).status,409);
   assert.equal((await status('ACCEPTED')).status,200); assert.equal((await status('READY')).status,200);
   let offer;
   for(let i=0;i<50&&!offer;i++){
@@ -64,8 +82,12 @@ test('end-to-end payment, state machine, dispatch, tracking and support',async t
   const results=await Promise.all([accept(),accept()]); assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
   const stream=await fetch(base+'/api/orders/'+o.id+'/track',{headers:{Authorization:'Bearer '+c.token}});
   assert.match(stream.headers.get('content-type'),/event-stream/);
-  const reader=stream.body.getReader(); assert.match(new TextDecoder().decode((await reader.read()).value),/tracking/); await reader.cancel();
+  const reader=stream.body.getReader(), decoder=new TextDecoder();
+  assert.match(decoder.decode((await reader.read()).value),/tracking/);
   assert.equal((await call('/api/riders/'+rider.id+'/location',{method:'POST',token:rider.token,body:{lat:12.905,lng:77.605}})).status,200);
+  const update=decoder.decode((await reader.read()).value);
+  assert.match(update,/"lat":12.905/);
+  await reader.cancel();
   assert.equal((await status('PICKED_UP',rider.token)).status,200); assert.equal((await status('DELIVERED',rider.token)).status,200);
   assert.equal((await call('/api/support/ask',{method:'POST',token:c.token,body:{order_id:o.id,question:'Where is my order?'}})).data.order.status,'DELIVERED');
   assert.equal((await call('/api/orders/'+o.id,{token:shop.token+'x'})).status,401);
