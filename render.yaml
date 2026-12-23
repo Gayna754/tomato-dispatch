@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: tomato-dispatch
+    runtime: node
+    plan: free
+    buildCommand: node --version
+    startCommand: node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.14.0
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: ENABLE_EVAL
+        value: "true"
+      - key: DATABASE_PATH
+        value: /tmp/tomato.sqlite

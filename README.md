@@ -15,6 +15,8 @@ Docker example
 
 For the evaluation configuration, `compose.yaml` enables the test hook and sets the requested webhook secret. Set JWT_SECRET in your shell, then run `docker compose up --build`. This configuration is for evaluation only.
 
+For a temporary public evaluation endpoint, import `render.yaml` as a Render Blueprint. The free service uses ephemeral SQLite storage, so test data is lost on restart or redeploy and the service can sleep. For durable hosting, select a paid instance with a persistent disk and set DATABASE_PATH to a file on that disk. Do not enable the eval hook for production.
+
 Mount persistent storage. Run one instance on a persistent disk. SQLite is unsuitable for multiple hosts sharing a network filesystem. For horizontal scale, migrate transactions and the queue to PostgreSQL and location lookup to PostGIS or Redis GEO, with a shared event bus for SSE.
 
 ## Contract
