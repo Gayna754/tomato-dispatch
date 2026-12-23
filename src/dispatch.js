@@ -13,6 +13,7 @@ export function batchRoute(s,riderId,order) {
   const a=distance(oldPickup.lat,oldPickup.lng,other.lat,other.lng);
   const b=distance(pickup.lat,pickup.lng,order.lat,order.lng);
   const cross=distance(other.lat,other.lng,order.lat,order.lng);
+  if(cross>1500) return null;
   const detour=Math.max(0,Math.min(distance(oldPickup.lat,oldPickup.lng,pickup.lat,pickup.lng)+b+cross-a,
     distance(pickup.lat,pickup.lng,oldPickup.lat,oldPickup.lng)+a+cross-b));
   return detour<=1000 ? {order_id:other.id,extra_meters:Math.round(detour)} : null;

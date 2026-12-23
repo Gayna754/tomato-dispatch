@@ -27,7 +27,7 @@ All authenticated calls use `Authorization: Bearer <JWT>`. Errors use `{"error":
 2. POST /api/payments/webhook with `{"id":"evt-1","type":"payment.succeeded","data":{"order_id":"...","amount":1200}}`. Sign the exact raw JSON using HMAC-SHA256 over `<unix-seconds>.<raw-body>`; send `X-Signature: t=<seconds>,v1=<hex>`. Events older than five minutes or with mismatched amounts are rejected. Repeating the same event is safe.
 3. Restaurant POST /api/orders/:id/status with `{"status":"ACCEPTED"}`, then READY. READY queues a durable job. The HTTP handler never dispatches.
 4. Riders POST /api/riders/:id/location with `{"lat":12.9,"lng":77.6}` every five seconds. GET /api/riders/:id/offers and POST /api/riders/:id/offers/:offerId/accept. Offers expire after 30 seconds. The assigned rider can mark PICKED_UP and DELIVERED.
-5. Customers GET /api/orders/:id or subscribe with an authenticated streaming fetch to GET /api/orders/:id/track. SSE emits `tracking` events and heartbeats. ETA is straight-line distance divided by 5 m/s and updates on each ping. It is an estimate without road routing.
+5. Customers GET /api/orders/:id or subscribe with an authenticated streaming fetch to GET /api/orders/:id/track. SSE emits `tracking` events and heartbeats. ETA includes the pickup leg before pickup, a 30-second handoff, and a configurable road-distance factor. RIDER_SPEED_KMH defaults to 18 and ROAD_DISTANCE_FACTOR to 1.3. Stale rider locations return no ETA. This is an estimate without a road routing provider.
 6. POST /api/support/ask with `{"order_id":"...","question":"Why is my order late?"}`. The authorized get_order tool supplies facts and deterministic templates prevent invented status. Optionally configure OPENAI_API_KEY and OPENAI_MODEL for model-driven tool selection; without them the grounded rules remain available. Delay reason codes are returned for operations.
 
 Cancellation is allowed before pickup. Assigned orders require an admin to cancel. Idempotency keys are scoped to customers and payload mismatches return 409. Admin JWTs can be issued by the trusted deployment identity service using the same HS256 claims as src/auth.js; eval creates customer, restaurant and rider identities only.
@@ -43,6 +43,8 @@ SSE subscriptions are authorized per order and process-local. This deployment de
 ## Verify
 
 Run `npm test` for transactional, signature, timeout, capacity and end-to-end API tests. Run `npm run simulate` against a running eval-enabled server for 200 orders and 100 moving riders. Set ORDER_COUNT=300 for the larger scenario. Set BASE_URL and PAYMENT_WEBHOOK_SECRET to match the server if needed. The simulator completes deliveries to free capacity. Tests use temporary in-memory databases.
+
+For a live lifecycle check, set BASE_URL to the deployment and run `node scripts/smoke-live.js`. It creates test actors and an order, signs a payment, accepts a rider offer, checks a location update over SSE, asks support and delivers the order. Model tool calling is tested with a mocked provider; configure OPENAI_API_KEY and OPENAI_MODEL on the host to enable a real provider. Without them, support reports `mode: rules`.
 
 ## Operational limits
 

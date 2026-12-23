@@ -7,6 +7,7 @@ import { token, verify, hash, verifyPayment } from './auth.js';
 import { openapi } from './docs.js';
 import { answer } from './support.js';
 import { rateLimiter } from './limits.js';
+import { estimateEta } from './eta.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const secret=process.env.JWT_SECRET;
@@ -38,10 +39,10 @@ function ownOrder(id,a) {
 }
 function view(o) {
   const r=o.rider_id && s.get('SELECT lat,lng,last_seen FROM actors WHERE id=?',o.rider_id);
-  const meters=r && r.lat!=null ? distance(r.lat,r.lng,o.lat,o.lng) : null;
+  const restaurant=s.get('SELECT lat,lng FROM actors WHERE id=?',o.restaurant_id);
   return {id:o.id,status:o.status,total:o.total,paid:!!o.paid,rider_id:o.rider_id,
     rider_location:r ? {lat:r.lat,lng:r.lng,online:Date.now()-r.last_seen<OFFLINE_MS} : null,
-    eta_seconds:o.status==='DELIVERED'?0:meters==null?null:Math.ceil(meters/5)};
+    eta_seconds:estimateEta(r,o,restaurant)};
 }
 function publish(id) {
   const clients=streams.get(id);
