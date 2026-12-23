@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {hmac} from '../src/auth.js';
+import {createHash} from 'node:crypto';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 test('end-to-end payment, state machine, dispatch, tracking and support',async t=>{
   const portServer=createServer(); portServer.listen(0,'127.0.0.1'); await once(portServer,'listening');
@@ -15,6 +16,22 @@ test('end-to-end payment, state machine, dispatch, tracking and support',async t
   for(let i=0;i<100;i++){try{ready=(await fetch('http://127.0.0.1:'+port+'/health')).ok;if(ready)break;}catch{} await sleep(50);}
   assert.ok(ready,'server started');
   const base='http://127.0.0.1:'+port;
+  for (const path of ['/demo','/docs']) {
+    const res=await fetch(base+path), html=await res.text();
+    assert.equal(res.status,200);
+    assert.match(html,/<html lang="en">/);
+    assert.match(html,/<main>/);
+    assert.equal(res.headers.get('x-frame-options'),'DENY');
+    assert.equal(res.headers.get('x-content-type-options'),'nosniff');
+    assert.ok(res.headers.get('strict-transport-security'));
+    const csp=res.headers.get('content-security-policy');
+    assert.match(csp,/frame-ancestors 'none'/);
+    for (const match of html.matchAll(/<(script|style)>([\s\S]*?)<\/\1>/g)) {
+      const hash="'sha256-"+createHash('sha256').update(match[2]).digest('base64')+"'";
+      assert.ok(csp.includes(hash),'inline block has CSP hash');
+    }
+  }
+  assert.equal((await fetch(base+'/openapi.json')).status,200);
   async function call(path,{method='GET',token,body,headers={}}={}) {
     const res=await fetch(base+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),
       ...(body?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})});

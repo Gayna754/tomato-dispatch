@@ -8,6 +8,10 @@ import { openapi } from './docs.js';
 import { answer } from './support.js';
 import { rateLimiter } from './limits.js';
 import { estimateEta } from './eta.js';
+import { securityHeaders } from './security.js';
+
+const demoHtml=readFileSync(new URL('./demo.html',import.meta.url),'utf8').replace(/\r\n?/g,'\n');
+const docsHtml='<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Tomato API</title></head><body><main><h1>Tomato API</h1><p><a href="/openapi.json">OpenAPI JSON</a></p><pre id="spec"></pre></main><script>fetch("/openapi.json").then(r=>r.json()).then(x=>document.querySelector("pre").textContent=JSON.stringify(x,null,2))</script></body></html>';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const secret=process.env.JWT_SECRET;
@@ -69,9 +73,10 @@ function support(data,a) {
 const server=http.createServer(async(req,res)=>{
   try {
     const path=new URL(req.url,'http://localhost').pathname, method=req.method;
+    securityHeaders(res, path==='/' || path==='/demo' ? demoHtml : path==='/docs' ? docsHtml : '');
     if(method==='GET' && (path==='/' || path==='/demo')) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});
-      return res.end(readFileSync(new URL('./demo.html',import.meta.url)));
+      return res.end(demoHtml);
     }
     if(method==='POST' && path==='/demo/start' && evalEnabled) {
       if(!limit('demo:'+req.socket.remoteAddress,{rate:1,burst:10})) fail(429,'Demo limit reached','RATE_LIMITED');
@@ -102,8 +107,14 @@ const server=http.createServer(async(req,res)=>{
       }
     }
     if(method==='GET' && path==='/docs') {
-      res.writeHead(200,{'Content-Type':'text/html'}); return res.end('<!doctype html><title>Tomato API</title><h1>Tomato API</h1><p><a href="/openapi.json">OpenAPI JSON</a></p><pre id="spec"></pre><script>fetch("/openapi.json").then(r=>r.json()).then(x=>document.querySelector("pre").textContent=JSON.stringify(x,null,2))</script>');
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(docsHtml);
     }
+    if(method==='GET' && path==='/preview.svg') {
+      res.writeHead(200,{'Content-Type':'image/svg+xml'});
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#fff8f3"/><text x="80" y="180" font-family="sans-serif" font-size="38" fill="#a33b25">TOMATO DISPATCH</text><text x="80" y="300" font-family="sans-serif" font-weight="bold" font-size="76" fill="#2b2220">Live delivery demo</text><path d="M90 470 H380 V390 H710 H1080" stroke="#b7341b" stroke-width="20" fill="none" stroke-linecap="round"/><circle cx="710" cy="390" r="22" fill="#b7341b"/></svg>');
+    }
+    if(method==='GET' && path==='/robots.txt') { res.writeHead(200,{'Content-Type':'text/plain'}); return res.end('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://tomato-dispatch-k9k5.onrender.com/sitemap.xml\n'); }
+    if(method==='GET' && path==='/sitemap.xml') { res.writeHead(200,{'Content-Type':'application/xml'}); return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://tomato-dispatch-k9k5.onrender.com/demo</loc></url><url><loc>https://tomato-dispatch-k9k5.onrender.com/docs</loc></url></urlset>'); }
     if(method==='GET' && path==='/openapi.json') return json(res,200,openapi);
     if(method==='GET' && path==='/health') return json(res,200,{ok:true});
     if(method==='POST' && path==='/api/eval/actors') {
