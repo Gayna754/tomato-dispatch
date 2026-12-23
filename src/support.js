@@ -1,3 +1,4 @@
+import {classifyIntent} from './intent.js';
 // A bounded tool loop. The model never receives database access or authority to change orders.
 export function classify(order) {
   if(order.status==='READY'&&!order.rider_id) return 'awaiting_rider';
@@ -12,17 +13,18 @@ export async function answer(question,orderId,lookup) {
   // Always execute the authorized tool before contacting a model.
   order=getOrder(orderId);
   const reason=classify(order);
+  const intent=classifyIntent(question);
   const fallback=()=>{
     const messages={awaiting_rider:'Food is ready and is waiting for a rider to accept.',
       rider_location_stale:'The rider has not sent a recent location update.',
       awaiting_payment_or_restaurant:'The order is waiting for payment or restaurant acceptance.',
       food_preparation:'The restaurant is preparing the order.',
       no_verified_delay:'There is no verified delay reason in the current order data.'};
-    return /late|delay|why|long/i.test(question) ? 'Status: '+order.status+'. '+messages[reason] :
+    return intent==='delay' ? 'Status: '+order.status+'. '+messages[reason] :
       'Your order is '+order.status+'.'+(order.eta_seconds==null?' An ETA is not available yet.':' Estimated travel time: '+order.eta_seconds+' seconds.');
   };
   // A model may select the read-only tool. Its prose is never trusted for facts.
-  let mode='rules';
+  let mode='local_naive_bayes';
   if(process.env.OPENAI_API_KEY && process.env.OPENAI_MODEL) {
     try {
       const tools=[{type:'function',function:{name:'get_order',description:'Read the authorized order',parameters:{
@@ -50,5 +52,5 @@ export async function answer(question,orderId,lookup) {
       }
     } catch { /* deterministic grounded fallback */ }
   }
-  return {answer:fallback(),delay_reason:reason,tools_used:['get_order'],mode,order};
+  return {answer:fallback(),intent,delay_reason:reason,tools_used:['get_order'],mode,order};
 }

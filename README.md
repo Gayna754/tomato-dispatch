@@ -46,6 +46,16 @@ Run `npm test` for transactional, signature, timeout, capacity and end-to-end AP
 
 For a live lifecycle check, set BASE_URL to the deployment and run `node scripts/smoke-live.js`. It creates test actors and an order, signs a payment, accepts a rider offer, checks a location update over SSE, asks support and delivers the order. Model tool calling is tested with a mocked provider; configure OPENAI_API_KEY and OPENAI_MODEL on the host to enable a real provider. Without them, support reports `mode: rules`.
 
+## Routing, support and surge evaluation
+
+Run `node scripts/surge.js` for five waves of 60 orders over 120 simulated seconds with 100 riders. It measures time from READY to offer acceptance under immediate simulated acceptance and delivery, and checks duplicate assignment. Wall time is reported separately. Real rider response times and road travel are not simulated.
+
+The default support classifier is a locally trained naive Bayes intent model. It selects location or delay intent and uses the authorized order lookup for facts. Configure OPENAI_API_KEY and OPENAI_MODEL for optional hosted model tool calls. The hosted model flow is covered by a mock test and requires a valid provider key for live verification.
+
+Set ROUTING_URL to an OSRM-compatible server base URL to enable road-duration lookups. Results are cached for 30 seconds. The first request and unavailable providers use the distance-factor estimate. Configure a routing service appropriate for your region and traffic volume.
+
+For durable hosting, use a persistent disk and set DATABASE_PATH to a file on that disk. The free Render blueprint remains ephemeral. A paid disk or an external database requires separate provisioning and billing.
+
 ## Operational limits
 
 This is a single-city reference deployment. Production needs managed identity and token rotation, TLS, distributed rate limiting, monitoring, backups, a routing provider for road-aware ETAs, and an appropriate multi-host database and event bus. External AI calls are optional and may incur provider charges. No model is allowed to change orders.
